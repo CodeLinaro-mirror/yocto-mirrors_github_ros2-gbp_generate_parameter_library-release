@@ -1,5 +1,0 @@
-enum class {{enum_name}} {
-{%- for enumerator in enumerators %}
-    {{enumerator.name}},
-{%- endfor %}
-};
