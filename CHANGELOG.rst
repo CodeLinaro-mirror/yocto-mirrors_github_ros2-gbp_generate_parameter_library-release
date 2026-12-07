@@ -2,6 +2,9 @@
 Changelog for package parameter_traits
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.7.8 (2026-12-07)
+------------------
+
 0.7.7 (2026-10-05)
 ------------------
 * Silence CMake deprecation warning for transitive inclusions (`#387 <https://github.com/PickNikRobotics/generate_parameter_library/issues/387>`_)
