@@ -35,7 +35,7 @@ package_name = 'generate_parameter_library_py'
 
 setup(
     name=package_name,
-    version='0.7.7',
+    version='0.7.8',
     packages=find_packages(),
     data_files=[
         ('share/' + package_name, ['package.xml']),
@@ -86,6 +86,7 @@ setup(
     install_requires=['setuptools', 'typeguard', 'jinja2', 'pyyaml'],
     package_data={
         '': [
+            'jinja_templates/cpp/declare_enum',
             'jinja_templates/cpp/declare_parameter',
             'jinja_templates/cpp/declare_runtime_parameter',
             'jinja_templates/cpp/declare_struct',
@@ -104,6 +105,7 @@ setup(
             'jinja_templates/rst/default_config',
             'jinja_templates/rst/documentation',
             'jinja_templates/rst/parameter_detail',
+            'jinja_templates/python/declare_enum',
             'jinja_templates/python/declare_parameter',
             'jinja_templates/python/declare_runtime_parameter',
             'jinja_templates/python/declare_struct',
@@ -121,8 +123,8 @@ setup(
     zip_safe=False,
     author='Paul Gesel',
     author_email='paul.gesel@picknik.ai',
-    url='https://github.com/PickNikRobotics/generate_parameter_library',
-    download_url='https://github.com/PickNikRobotics/generate_parameter_library/releases',
+    url='https://github.com/ros-tooling/generate_parameter_library',
+    download_url='https://github.com/ros-tooling/generate_parameter_library/releases',
     keywords=['ROS'],
     classifiers=[
         'Intended Audience :: Developers',
@@ -141,6 +143,7 @@ setup(
             'generate_parameter_library_cpp = generate_parameter_library_py.generate_cpp_header:main',
             'generate_parameter_library_python = generate_parameter_library_py.generate_python_module:main',
             'generate_parameter_library_markdown = generate_parameter_library_py.generate_markdown:main',
+            'generate_parameter_library_validate = generate_parameter_library_py.validate_config:main',
         ],
     },
 )
