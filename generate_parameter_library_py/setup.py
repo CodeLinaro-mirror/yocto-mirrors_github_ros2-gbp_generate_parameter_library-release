@@ -35,7 +35,7 @@ package_name = 'generate_parameter_library_py'
 
 setup(
     name=package_name,
-    version='1.5.0',
+    version='0.7.8',
     packages=find_packages(),
     data_files=[
         ('share/' + package_name, ['package.xml']),
@@ -83,13 +83,7 @@ setup(
         ),
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
     ],
-    install_requires=[
-        'setuptools',
-        'typeguard',
-        'jinja2',
-        'pyyaml',
-        'generate_parameter_library_runtime_py',
-    ],
+    install_requires=['setuptools', 'typeguard', 'jinja2', 'pyyaml'],
     package_data={
         '': [
             'jinja_templates/cpp/declare_enum',

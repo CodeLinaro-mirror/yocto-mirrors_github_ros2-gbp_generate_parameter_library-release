@@ -26,7 +26,6 @@ test verifies both sources remain in sync under the example configuration
 values and after updates via set_parameters().
 """
 
-import importlib
 import math
 import os
 import unittest
@@ -542,6 +541,12 @@ class TestParamsConsistency(unittest.TestCase):
         self.assertAlmostEqual(lib_value, new_value)
         self.assertAlmostEqual(lib_value, ros_value)
 
+    def test_update_unrelated_param_does_not_mark_params_as_old(self):
+        params_before = self.listener.get_params()
+        self.node.declare_parameter('some_other_parameter', 42)
+        self.node.set_parameters([Parameter('some_other_parameter', value=43)])
+        self.assertFalse(self.listener.is_old(params_before))
+
     def test_params_do_not_share_state(self):
         params1 = self.listener.get_params()
         params1.pid.rate = 1.0
@@ -570,12 +575,6 @@ class TestParamsConsistency(unittest.TestCase):
             params.nested_map_struct.get_entry('A').nested_struct.nested_struct_field,
             params.nested_map_struct.get_entry('B').nested_struct.nested_struct_field,
         )
-
-    def test_update_unrelated_param_does_not_mark_params_as_old(self):
-        params_before = self.listener.get_params()
-        self.node.declare_parameter('some_other_parameter', 42)
-        self.node.set_parameters([Parameter('some_other_parameter', value=43)])
-        self.assertFalse(self.listener.is_old(params_before))
 
 
 def main():

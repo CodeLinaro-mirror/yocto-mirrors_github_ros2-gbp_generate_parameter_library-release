@@ -28,9 +28,13 @@
 # ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
-import json
 from typing import List, Union
+from jinja2 import Template
 from typeguard import typechecked
+import os
+import yaml
+from yaml.parser import ParserError
+from yaml.scanner import ScannerError
 
 
 class PythonConversions:
@@ -78,11 +82,11 @@ class PythonConversions:
             'double_array': self.float_array_to_str,
             'int_array': self.int_array_to_str,
             'string_array': self.str_array_to_str,
-            'bool_array_fixed': self.bool_array_to_str,
-            'double_array_fixed': self.float_array_to_str,
-            'int_array_fixed': self.int_array_to_str,
-            'string_array_fixed': self.str_array_to_str,
-            'string_fixed': self.str_to_str,
+            'bool_array_fixed': self.bool_array_fixed_to_str,
+            'double_array_fixed': self.float_array_fixed_to_str,
+            'int_array_fixed': self.int_array_fixed_to_str,
+            'string_array_fixed': self.str_array_fixed_to_str,
+            'string_fixed': self.str_fixed_to_str,
             'enum': self.str_to_str,
         }
         self.python_val_to_str_func = {
@@ -186,8 +190,7 @@ class PythonConversions:
     def str_to_str(self, s: Union[None, str]):
         if s is None:
             return ''
-        # JSON escaping is also valid C++ and Python string literal syntax.
-        return json.dumps(s, ensure_ascii=False)
+        return f'"{s}"'
 
     @typechecked
     def bool_array_to_str(self, values: Union[None, list]):
@@ -212,3 +215,33 @@ class PythonConversions:
         if s is None:
             return ''
         return '[' + ', '.join(self.str_to_str(x) for x in s) + ']'
+
+    @typechecked
+    def str_array_fixed_to_str(self, s: Union[None, list]):
+        if s is None:
+            return ''
+        return '[' + ', '.join(self.str_to_str(x) for x in s) + ']'
+
+    @typechecked
+    def str_fixed_to_str(self, s: Union[None, str]):
+        if s is None:
+            return ''
+        return '%s' % self.str_to_str(s)
+
+    @typechecked
+    def float_array_fixed_to_str(self, values: Union[None, list]):
+        if values is None:
+            return ''
+        return '[' + ', '.join(self.float_to_str(x) for x in values) + ']'
+
+    @typechecked
+    def int_array_fixed_to_str(self, values: Union[None, list]):
+        if values is None:
+            return ''
+        return '[' + ', '.join(self.int_to_str(x) for x in values) + ']'
+
+    @typechecked
+    def bool_array_fixed_to_str(self, values: Union[None, list]):
+        if values is None:
+            return ''
+        return '[' + ', '.join(self.bool_to_str(x) for x in values) + ']'

@@ -43,6 +43,7 @@ from yaml.parser import ParserError
 from yaml.scanner import ScannerError
 import keyword
 import os
+import sys
 import yaml
 
 from generate_parameter_library_py.cpp_conversions import CPPConversions
@@ -63,9 +64,20 @@ class YAMLSyntaxError(Exception):
 
 
 # helper functions
+_warned_param_names = set()
+
+
 @typechecked
 def compile_error(msg: str):
     return YAMLSyntaxError('\nERROR: ' + msg)
+
+
+@typechecked
+def compile_warning(param_name: str, msg: str):
+    if param_name in _warned_param_names:
+        return
+    _warned_param_names.add(param_name)
+    print('\nWARNING: ' + msg, file=sys.stderr, flush=True)
 
 
 @typechecked
@@ -177,19 +189,20 @@ def validate_validator_combinations(
         'lower_element_bounds',
         'upper_element_bounds',
     }.intersection(validation_names):
-        raise compile_error(
-            "Parameter {} cannot combine 'element_bounds' with 'lower_element_bounds/upper_element_bounds'.".format(
-                param_name
-            )
+        compile_warning(
+            param_name,
+            "Parameter '{}' combines 'element_bounds' with 'lower_element_bounds/upper_element_bounds'. "
+            "'element_bounds' will take precedence.".format(param_name),
         )
 
     if 'bounds' in validation_names and validation_names.intersection(
         scalar_bound_validators - {'bounds'}
     ):
-        raise compile_error(
-            "Parameter {} cannot combine 'bounds' with scalar bound validators "
+        compile_warning(
+            param_name,
+            "Parameter '{}' cannot combine 'bounds' with scalar bound validators "
             "(gt/gt_eq/lt/lt_eq). Use only 'bounds<>' for inclusive ranges, "
-            'or only scalar bound validators.'.format(param_name)
+            'or only scalar bound validators.'.format(param_name),
         )
 
 
@@ -407,6 +420,7 @@ class CodeGenVariableBase:
 
         self.name = name
         self.default_value = default_value
+        self.name = name
         self.param_name = param_name
         # Size of a fixed size type, set by CodeGenFixedVariable.process_type.
         self.fixed_size = None
@@ -482,10 +496,10 @@ class CodeGenVariableBase:
         return self.conversion.python_val_to_yaml_type.get(str(type(arg)), fallback)
 
     def process_type(self, defined_type):
-        raise NotImplementedError()
+        raise NotImplemented()
 
     def get_parameter_type(self):
-        raise NotImplementedError()
+        raise NotImplemented()
 
 
 class CodeGenVariable(CodeGenVariableBase):
@@ -1196,7 +1210,7 @@ class GenerateCode:
             self.comments = '.. auto-generated DO NOT EDIT'
         elif language == 'markdown':
             self.comments = '<!--- auto-generated DO NOT EDIT -->'
-        elif language == 'python':
+        elif language == 'python' or language == 'markdown':
             self.comments = '# auto-generated DO NOT EDIT'
         else:
             raise compile_error(

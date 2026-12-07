@@ -2,56 +2,49 @@
 Changelog for package generate_parameter_library_example
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-1.5.0 (2026-12-07)
+0.7.8 (2026-12-07)
 ------------------
-* Add runtime packages for generated code (`#441 <https://github.com/ros-tooling/generate_parameter_library/issues/441>`_)
-* Upper-case the enumerators of enum parameters (`#448 <https://github.com/ros-tooling/generate_parameter_library/issues/448>`_)
-* Add enum parameter type (`#446 <https://github.com/ros-tooling/generate_parameter_library/issues/446>`_)
-* Clean up rclpy and ament_index_python dependencies (`#440 <https://github.com/ros-tooling/generate_parameter_library/issues/440>`_)
-* replace lowest/max double bounds with +/- infinity (`#378 <https://github.com/ros-tooling/generate_parameter_library/issues/378>`_)
-* Update repository URLs to ros-tooling org (`#438 <https://github.com/ros-tooling/generate_parameter_library/issues/438>`_)
-* Contributors: Christian Rauch, Christoph Fröhlich, Grimace (奶昔大哥), Tim Clephas
-
-1.4.0 (2026-11-17)
-------------------
-* Install parameter definitions to share/<package>/parameter_definitions (`#419 <https://github.com/ros-tooling/generate_parameter_library/issues/419>`_)
+* Add enum parameter type (backport `#446 <https://github.com/ros-tooling/generate_parameter_library/issues/446>`_ `#448 <https://github.com/ros-tooling/generate_parameter_library/issues/448>`_) (`#459 <https://github.com/ros-tooling/generate_parameter_library/issues/459>`_)
+* Update repository URLs to ros-tooling org (`#438 <https://github.com/ros-tooling/generate_parameter_library/issues/438>`_) (`#454 <https://github.com/ros-tooling/generate_parameter_library/issues/454>`_)
+* Install parameter definitions to share/<package>/parameter_definitions (`#419 <https://github.com/ros-tooling/generate_parameter_library/issues/419>`_) (`#453 <https://github.com/ros-tooling/generate_parameter_library/issues/453>`_)
 * Contributors: Christoph Fröhlich
 
-1.3.1 (2026-10-05)
+0.7.7 (2026-10-05)
 ------------------
-* fix that if no parameter is updated, the user callback is not called (`#383 <https://github.com/PickNikRobotics/generate_parameter_library/issues/383>`_)
-* Add <fmt/format.h> for fmt 11+ compatibility (`#379 <https://github.com/PickNikRobotics/generate_parameter_library/issues/379>`_)
-* Contributors: Dhruv Patel, Fabian Hirmann
+* fix that if no parameter is updated, the user callback is not called (backport `#383 <https://github.com/PickNikRobotics/generate_parameter_library/issues/383>`_) (`#386 <https://github.com/PickNikRobotics/generate_parameter_library/issues/386>`_)
+* Add <fmt/format.h> for fmt 11+ compatibility (`#379 <https://github.com/PickNikRobotics/generate_parameter_library/issues/379>`_) (`#380 <https://github.com/PickNikRobotics/generate_parameter_library/issues/380>`_)
+* Contributors: mergify[bot]
 
-1.3.0 (2026-07-24)
+0.7.6 (2026-08-08)
 ------------------
-* Use a shared symlinked parameter file in all examples (`#361 <https://github.com/PickNikRobotics/generate_parameter_library/issues/361>`_)
+
+0.7.5 (2026-07-24)
+------------------
+* Use a shared symlinked parameter file in all examples (backport `#361 <https://github.com/PickNikRobotics/generate_parameter_library/issues/361>`_) (`#371 <https://github.com/PickNikRobotics/generate_parameter_library/issues/371>`_)
+* Contributors: mergify[bot]
+
+0.7.4 (2026-06-10)
+------------------
 * Fix floating_point_range numerical values (`#360 <https://github.com/PickNikRobotics/generate_parameter_library/issues/360>`_)
-* Contributors: Christoph Fröhlich
+* Fix ParameterDescription of exclusive bounds (backport `#339 <https://github.com/PickNikRobotics/generate_parameter_library/issues/339>`_)
+* Contributors: Christoph Froehlich, Christoph Fröhlich
 
-1.2.0 (2026-06-09)
-------------------
-* Fix ParameterDescription of exclusive bounds (`#339 <https://github.com/PickNikRobotics/generate_parameter_library/issues/339>`_)
-* Contributors: Christoph Fröhlich
-
-1.1.0 (2026-05-14)
+0.7.3 (2026-05-06)
 ------------------
 
-1.0.1 (2026-05-06)
+0.7.2 (2026-04-22)
 ------------------
-
-1.0.0 (2026-04-22)
-------------------
+* Warn on conflicting validators (`#344 <https://github.com/PickNikRobotics/generate_parameter_library/issues/344>`_)
 * Implement string_array_fixed_XX (`#341 <https://github.com/PickNikRobotics/generate_parameter_library/issues/341>`_)
-* Fix conflicting validators (`#336 <https://github.com/PickNikRobotics/generate_parameter_library/issues/336>`_)
+* Use libexpected-dev instead of tl_expected (`#322 <https://github.com/PickNikRobotics/generate_parameter_library/issues/322>`_) (`#333 <https://github.com/PickNikRobotics/generate_parameter_library/issues/333>`_)
 * Contributors: Christoph Fröhlich
 
-0.8.0 (2026-03-22)
+0.7.1 (2026-03-22)
 ------------------
-* Fix nested mapped parameters map (`#306 <https://github.com/PickNikRobotics/generate_parameter_library/issues/306>`_)
-* Use libexpected-dev instead of tl_expected (`#322 <https://github.com/PickNikRobotics/generate_parameter_library/issues/322>`_)
-* Branch for rolling, add additional CI jobs and tests (`#314 <https://github.com/PickNikRobotics/generate_parameter_library/issues/314>`_)
-* Contributors: Christoph Fröhlich, Nick Laurenson
+* Fix nested mapped parameters map (backport `#306 <https://github.com/PickNikRobotics/generate_parameter_library/issues/306>`_)
+* Fix pre-commit on humble (`#324 <https://github.com/PickNikRobotics/generate_parameter_library/issues/324>`_)
+* Branch for rolling, add additional CI jobs and tests (backport `#314 <https://github.com/PickNikRobotics/generate_parameter_library/issues/314>`_)
+* Contributors: Christoph Froehlich, Christoph Fröhlich
 
 0.7.0 (2026-02-22)
 ------------------
