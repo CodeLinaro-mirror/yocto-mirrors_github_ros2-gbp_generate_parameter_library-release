@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - 'generate_parameter_library_py/**'
+      - 'generate_parameter_library_runtime_py/**'
       - 'example_python/**'
       - '.github/workflows/python-install-paths.yaml'
   push:
@@ -14,13 +15,16 @@ on:
       - main
     paths:
       - 'generate_parameter_library_py/**'
+      - 'generate_parameter_library_runtime_py/**'
       - 'example_python/**'
       - '.github/workflows/python-install-paths.yaml'
 
 concurrency:
-  # cancel previous runs of the same workflow, except for pushes on given branches
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads') }}
+  # PR runs share a group per PR, so a new push cancels the superseded run.
+  # All other runs (push, schedule, manual) get a unique group: a group holds only one
+  # pending run, so sharing one would silently drop queued branch/scheduled runs.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -43,20 +47,19 @@ jobs:
     runs-on: ubuntu-latest
     container: ros:${{ matrix.ROS_DISTRO }}-ros-base
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: src
           sparse-checkout: |
             generate_parameter_library_py
+            generate_parameter_library_runtime_py
             example_python
 
       - name: rosdep install
         run: |
           apt-get update
           rosdep update
-          # generate_parameter_library (C++) isn't needed to test these two packages.
-          rosdep install --from-paths src --ignore-src -y \
-            --skip-keys generate_parameter_library
+          rosdep install --from-paths src --ignore-src -y
 
       - name: colcon build
         shell: bash
@@ -68,5 +71,5 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/${{ matrix.ROS_DISTRO }}/setup.bash
-          colcon test ${{ matrix.test_args }} --packages-select generate_parameter_module_example generate_parameter_library_py
+          colcon test ${{ matrix.test_args }} --packages-select generate_parameter_module_example generate_parameter_library_py generate_parameter_library_runtime_py
           colcon test-result --verbose
