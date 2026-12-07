@@ -9,6 +9,7 @@ from rclpy.clock import Clock
 from rclpy.exceptions import InvalidParameterValueException
 from rclpy.time import Time
 import copy
+import enum
 import sys
 import rclpy
 import rclpy.parameter
@@ -23,12 +24,20 @@ class {{namespace}}:
 
 class Params:
 {%- filter indent(width=4) %}
+{% if enum_content|length -%}
+{{enum_content-}}
+{% endif -%}
+def __init__(self):
+{%- filter indent(width=4) %}
 # for detecting if the parameter struct has been updated
-stamp_ = Time()
+self.stamp_ = Time()
 
 {{field_content-}}
-{{sub_struct_content-}}
+{{sub_struct_python_instances}}
+
 {% endfilter -%}
+{{sub_struct_content-}}
+{%- endfilter %}
 {%- endfilter %}
 
 
