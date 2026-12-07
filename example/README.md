@@ -6,7 +6,7 @@
  mkdir colcon_ws
  mkdir colcon_ws/src
  cd colcon_ws/src
- git clone https://github.com/picknikrobotics/generate_parameter_library.git
+ git clone https://github.com/ros-tooling/generate_parameter_library.git
  cd ..
  colcon build
 ```
@@ -41,6 +41,7 @@ You should see:
   command_interfaces
   control.frame.external
   control.frame.id
+  control_mode
   dof_names
   elbow_joint.rz.limit
   elbow_joint.rz.weight
