@@ -41,6 +41,7 @@ except ImportError as e:
 from typing import Any, List, Union
 from yaml.parser import ParserError
 from yaml.scanner import ScannerError
+import keyword
 import os
 import sys
 import yaml
@@ -116,8 +117,73 @@ def validation_base_name(function_name: str):
 
 
 @typechecked
-def validate_validator_combinations(param_name: str, validations_dict: dict):
+def validate_fixed_default_size(
+    param_name: str,
+    defined_type: str,
+    default_value: Any,
+    validations_dict: dict,
+):
+    capacity = fixed_type_size(defined_type)
+    if capacity is None or default_value is None:
+        return
+    if array_type(defined_type) and not isinstance(default_value, list):
+        return
+    if not array_type(defined_type) and not isinstance(default_value, str):
+        return
+
+    default_size = len(default_value)
+    if default_size > capacity:
+        raise compile_error(
+            'Parameter {} has a default value of size {}, which exceeds '
+            "the capacity of type '{}' ({}).".format(
+                param_name, default_size, defined_type, capacity
+            )
+        )
+
+    for function_name, arguments in validations_dict.items():
+        if validation_base_name(function_name) != 'fixed_size':
+            continue
+
+        expected_size = arguments
+        if isinstance(arguments, list) and len(arguments) == 1:
+            expected_size = arguments[0]
+        if isinstance(expected_size, int) and default_size != expected_size:
+            raise compile_error(
+                'Parameter {} has a default value of size {}, but its '
+                "'fixed_size' validation requires {}.".format(
+                    param_name, default_size, expected_size
+                )
+            )
+
+
+@typechecked
+def validate_validator_combinations(
+    param_name: str, defined_type: str, validations_dict: dict
+):
     validation_names = {validation_base_name(name) for name in validations_dict}
+
+    scalar_bound_validators = {'bounds', 'gt', 'gt_eq', 'lt', 'lt_eq'}
+    element_bound_validators = {
+        'element_bounds',
+        'lower_element_bounds',
+        'upper_element_bounds',
+    }
+    if array_type(defined_type) and validation_names.intersection(
+        scalar_bound_validators
+    ):
+        raise compile_error(
+            "Parameter {} has array type '{}' but uses a scalar bound validator. "
+            "Use 'element_bounds/lower_element_bounds/upper_element_bounds' instead.".format(
+                param_name, defined_type
+            )
+        )
+    if not array_type(defined_type) and validation_names.intersection(
+        element_bound_validators
+    ):
+        raise compile_error(
+            "Parameter {} has scalar type '{}' but uses an element bound validator. "
+            "Use 'bounds/gt/gt_eq/lt/lt_eq' instead.".format(param_name, defined_type)
+        )
 
     if 'element_bounds' in validation_names and {
         'lower_element_bounds',
@@ -129,15 +195,121 @@ def validate_validator_combinations(param_name: str, validations_dict: dict):
             "'element_bounds' will take precedence.".format(param_name),
         )
 
-    scalar_bound_validators = {'gt', 'gt_eq', 'lt', 'lt_eq'}
     if 'bounds' in validation_names and validation_names.intersection(
-        scalar_bound_validators
+        scalar_bound_validators - {'bounds'}
     ):
         compile_warning(
             param_name,
             "Parameter '{}' cannot combine 'bounds' with scalar bound validators "
             "(gt/gt_eq/lt/lt_eq). Use only 'bounds<>' for inclusive ranges, "
             'or only scalar bound validators.'.format(param_name),
+        )
+
+
+# Keywords and alternative tokens of C++20 and later, which cannot name an enumerator.
+CPP_KEYWORDS = frozenset(
+    '''
+    alignas alignof and and_eq asm auto bitand bitor bool break case catch char
+    char8_t char16_t char32_t class compl concept const consteval constexpr
+    constinit const_cast continue contract_assert co_await co_return co_yield
+    decltype default delete do double dynamic_cast else enum explicit export
+    extern false float for friend goto if inline int long mutable namespace new
+    noexcept not not_eq nullptr operator or or_eq private protected public
+    register reinterpret_cast requires return short signed sizeof static
+    static_assert static_cast struct switch template this thread_local throw
+    true try typedef typeid typename union unsigned using virtual void volatile
+    wchar_t while xor xor_eq
+    '''.split()
+)
+
+
+# Macros from standard and common system headers, such as <cstdio>, <cmath>,
+# <sys/param.h> and <windows.h>, that an upper-cased enumerator would collide with.
+CPP_MACRO_NAMES = frozenset(
+    '''
+    ABSOLUTE DELETE DOMAIN EOF ERROR FALSE IGNORE IN INFINITE INFINITY MAX MIN
+    NAN NULL OPAQUE OPTIONAL OUT OVERFLOW RELATIVE TRANSPARENT TRUE UNDERFLOW
+    '''.split()
+)
+
+
+@typechecked
+def enumerator_name(value: str) -> str:
+    """The C++ enumerator and Python member of an enum value, which is upper-cased."""
+    return value.upper()
+
+
+# YAML 1.1 reads these words as booleans unless they are quoted.
+YAML_BOOL_HINT = (
+    'YAML reads unquoted on/off, yes/no and true/false as booleans: '
+    "quote it, e.g. 'on'."
+)
+
+
+@typechecked
+def validate_enum_values(
+    param_name: str, enum_values: Any, default_value: Any, validations_dict: dict
+):
+    if validations_dict is not None and any(
+        validation_base_name(name) == 'one_of' for name in validations_dict
+    ):
+        raise compile_error(
+            f"Parameter {param_name} has type 'enum', which takes its allowed "
+            "values from 'enum_values'. Remove the 'one_of' validation."
+        )
+    if not isinstance(enum_values, list) or not enum_values:
+        raise compile_error(
+            f"Parameter {param_name} has type 'enum' and needs 'enum_values', "
+            'a non-empty list of names.'
+        )
+    for value in enum_values:
+        if isinstance(value, bool):
+            raise compile_error(
+                f'Enum value {value!r} of parameter {param_name} is a boolean. '
+                + YAML_BOOL_HINT
+            )
+        # The upper-cased values name the C++ enumerators and Python members.
+        if not (isinstance(value, str) and value.isascii() and value.isidentifier()):
+            raise compile_error(
+                f'Enum value {value!r} of parameter {param_name} is not a valid '
+                'identifier.'
+            )
+        # Python's enum rejects _sunder_ names and does not make __private
+        # names members.
+        if value.startswith('_'):
+            raise compile_error(
+                f'Enum value {value!r} of parameter {param_name} is reserved by '
+                "Python's enum module. Use a name that starts with a letter."
+            )
+        if enumerator_name(value) in CPP_MACRO_NAMES:
+            raise compile_error(
+                f'Enum value {value!r} of parameter {param_name} would declare the '
+                f'enumerator {enumerator_name(value)}, which is a common C/C++ macro. '
+                'Use another name.'
+            )
+    duplicates = sorted(
+        {value for value in enum_values if enum_values.count(value) > 1}
+    )
+    if duplicates:
+        raise compile_error(
+            f"Parameter {param_name} lists {', '.join(duplicates)} more than once "
+            "in 'enum_values'."
+        )
+    # The enumerators are upper-cased, so values may not differ only in case.
+    names = [enumerator_name(value) for value in enum_values]
+    case_duplicates = sorted(
+        {value for value in enum_values if names.count(enumerator_name(value)) > 1}
+    )
+    if case_duplicates:
+        raise compile_error(
+            f"Parameter {param_name} lists {', '.join(case_duplicates)} in "
+            "'enum_values', which differ only in case and would declare the "
+            'same upper-case enumerator.'
+        )
+    if isinstance(default_value, bool):
+        raise compile_error(
+            f'Parameter {param_name} has the default value {default_value!r}, a '
+            'boolean. ' + YAML_BOOL_HINT
         )
 
 
@@ -250,6 +422,8 @@ class CodeGenVariableBase:
         self.default_value = default_value
         self.name = name
         self.param_name = param_name
+        # Size of a fixed size type, set by CodeGenFixedVariable.process_type.
+        self.fixed_size = None
         self.defined_type, template = self.process_type(defined_type)
         self.array_type = array_type(self.defined_type)
 
@@ -268,26 +442,58 @@ class CodeGenVariableBase:
         func = self.conversion.defined_type_to_lang_type[self.defined_base_type]
         self.lang_base_type = func(self.defined_base_type, template)
         func = self.conversion.lang_str_value_func[self.defined_type]
+
+        def incorrect_type():
+            return compile_error(
+                f'Parameter {param_name} has incorrect type. Expected: {defined_type}, got: {self.get_yaml_type_from_python(default_value)}'
+            )
+
+        # YAML bools are Python ints, so the type check of the numeric
+        # conversions accepts them and they would be written as `True`.
+        values = default_value if isinstance(default_value, list) else [default_value]
+        if self.defined_base_type in ('int', 'double') and any(
+            isinstance(value, bool) for value in values
+        ):
+            raise incorrect_type()
         try:
             self.lang_str_value = func(default_value)
         except TypeCheckError:
-            raise compile_error(
-                f'Parameter {param_name} has incorrect type. Expected: {defined_type}, got: {self.get_yaml_type_from_python(default_value)}'
-            )
+            raise incorrect_type()
 
     def parameter_as_function_str(self):
         if self.defined_type not in self.conversion.yaml_type_to_as_function:
             raise compile_error('invalid yaml type: %s' % type(self.defined_type))
         return self.conversion.yaml_type_to_as_function[self.defined_type]
 
+    def read_parameter_str(self):
+        """Return the expression that reads `param` into the struct field."""
+        as_function = self.parameter_as_function_str()
+        # type none generates no code
+        return None if as_function is None else 'param.' + as_function
+
+    def parameter_value_str(self, field: str):
+        """Return the expression that turns the struct field into a parameter value."""
+        return field
+
     def get_python_val_to_str_func(self, arg):
         return self.conversion.python_val_to_str_func[str(type(arg))]
 
     def get_yaml_type_from_python(self, arg):
         if isinstance(arg, list):
-            return self.conversion.python_list_to_yaml_type[str(type(arg[0]))]
-        else:
-            return self.conversion.python_val_to_yaml_type[str(type(arg[0]))]
+            if not arg:
+                return 'empty array'
+            # name every element type, so the offending element is visible
+            element_types = list(
+                dict.fromkeys(self.get_yaml_type_from_python(value) for value in arg)
+            )
+            if len(element_types) > 1:
+                return f'mixed array ({", ".join(element_types)})'
+            return self.conversion.python_list_to_yaml_type.get(
+                str(type(arg[0])), f'array of {element_types[0]}'
+            )
+        # values without a ROS type, such as null or a map, still get a name
+        fallback = {type(None): 'null', dict: 'map'}.get(type(arg), type(arg).__name__)
+        return self.conversion.python_val_to_yaml_type.get(str(type(arg)), fallback)
 
     def process_type(self, defined_type):
         raise NotImplemented()
@@ -307,6 +513,7 @@ class CodeGenVariable(CodeGenVariableBase):
 class CodeGenFixedVariable(CodeGenVariableBase):
     def process_type(self, defined_type):
         size = fixed_type_size(defined_type)
+        self.fixed_size = size
         tmp = defined_type.split('_')
         yaml_base_type = tmp[0]
         func = self.conversion.defined_type_to_lang_type[yaml_base_type]
@@ -316,6 +523,65 @@ class CodeGenFixedVariable(CodeGenVariableBase):
 
     def get_parameter_type(self):
         return int_to_integer_str(get_fixed_base_type(self.defined_type)).upper()
+
+
+class CodeGenEnumVariable(CodeGenVariableBase):
+    """A `type: enum` parameter: a string parameter held as an enum in the struct."""
+
+    @typechecked
+    def __init__(
+        self,
+        language: str,
+        name: str,
+        param_name: str,
+        defined_type: str,
+        default_value: Any,
+        enum_values: List[str],
+        nested_name_list: List[str],
+    ):
+        self.enum_values = enum_values
+        # The enum is declared in the struct holding the field. C++ names it
+        # from the namespace through the enclosing structs, so that StackParams
+        # can use it too and no nested type named Params can hide the root.
+        namespace, struct_names = nested_name_list[:1], nested_name_list[1:]
+        self.enum_path = namespace + ['Params']
+        self.enum_path += [pascal_case(x) for x in struct_names]
+        self.enum_path.append(pascal_case(name))
+        super().__init__(language, name, param_name, defined_type, default_value)
+        # The ROS parameter is a string, which validators and documentation see.
+        self.defined_base_type = 'string'
+        func = self.conversion.defined_type_to_lang_type['string']
+        self.lang_base_type = func('string', None)
+        if isinstance(default_value, str) and language in ('cpp', 'python'):
+            self.lang_str_value = self.conversion.enum_value_to_str(
+                self.lang_type, enumerator_name(default_value)
+            )
+
+    @property
+    def enum_name(self):
+        return self.enum_path[-1]
+
+    @property
+    def enumerators(self):
+        """The enumerator name and parameter string of each enum value."""
+        return [
+            {'name': enumerator_name(value), 'value': value}
+            for value in self.enum_values
+        ]
+
+    def process_type(self, defined_type):
+        return defined_type, self.enum_path
+
+    def get_parameter_type(self):
+        return 'STRING'
+
+    def read_parameter_str(self):
+        # The struct that holds the field also holds the enum.
+        owner = '.'.join(['updated_params'] + self.param_name.split('.')[:-1])
+        return self.conversion.enum_from_parameter(self.lang_type, owner)
+
+    def parameter_value_str(self, field: str):
+        return self.conversion.enum_to_parameter_value(field)
 
 
 # Each template has a corresponding class with the str filling in the template with jinja
@@ -337,17 +603,39 @@ class VariableDeclaration:
         return code
 
 
+class EnumDeclaration:
+    @typechecked
+    def __init__(self, code_gen_variable: CodeGenEnumVariable):
+        self.code_gen_variable = code_gen_variable
+
+    def __str__(self):
+        data = {
+            'enum_name': self.code_gen_variable.enum_name,
+            'enumerators': self.code_gen_variable.enumerators,
+        }
+        j2_template = Template(
+            GenerateCode.templates['declare_enum'], keep_trailing_newline=True
+        )
+        code = j2_template.render(data, trim_blocks=True)
+        return code
+
+
 class DeclareStruct:
     @typechecked
     def __init__(self, struct_name: str, fields: List[VariableDeclaration]):
         self.struct_name = struct_name
         self.fields = fields
+        self.enums = []
         self.sub_structs = []
         self.struct_instance = ''
 
     @typechecked
     def add_field(self, field: VariableDeclaration):
         self.fields.append(field)
+
+    @typechecked
+    def add_enum(self, enum: EnumDeclaration):
+        self.enums.append(enum)
 
     def add_sub_struct(self, sub_struct):
         self.sub_structs.append(sub_struct)
@@ -356,15 +644,75 @@ class DeclareStruct:
         content = ''.join(str(x) for x in self.fields)
         return str(content)
 
+    def enum_content(self):
+        return ''.join(str(x) for x in self.enums)
+
+    @typechecked
+    def check_enum_names(self, rendered_name: str):
+        """Reject enum types that clash with a name in or of the struct holding them."""
+        taken = {pascal_case(x.struct_name) for x in self.sub_structs}
+        # Python sets each group as an attribute named after it.
+        taken.update(
+            x.struct_name
+            for x in self.sub_structs
+            if not is_mapped_parameter(x.struct_name)
+        )
+        taken.update(x.code_gen_variable.name for x in self.fields)
+        for enum in self.enums:
+            variable = enum.code_gen_variable
+            name = variable.enum_name
+            if (
+                not name.isidentifier()
+                or keyword.iskeyword(name)
+                or name in CPP_KEYWORDS
+            ):
+                raise compile_error(
+                    f'Enum parameter {variable.param_name} would declare the type '
+                    f'{name!r}, which is not a valid type name in C++ and Python. '
+                    'Rename the parameter.'
+                )
+            if name == rendered_name:
+                raise compile_error(
+                    f'Enum parameter {variable.param_name} would declare the type '
+                    f'{name} inside the struct of the same name. '
+                    'Rename the parameter or its group.'
+                )
+            if name == 'Params':
+                raise compile_error(
+                    f'Enum parameter {variable.param_name} would declare the type '
+                    'Params, which would hide the Params struct of the generated '
+                    'code. Rename the parameter.'
+                )
+            if name in taken:
+                raise compile_error(
+                    f'Enum parameter {variable.param_name} would declare the type '
+                    f'{name}, which another member of its struct already uses. '
+                    'Rename one of them.'
+                )
+            taken.add(name)
+
     def sub_struct_content(self):
         content = ''.join(str(x) for x in self.sub_structs)
         return str(content)
+
+    def python_struct_instance(name):
+        return (
+            ''
+            if is_mapped_parameter(name)
+            else f'self.{name} = self.__{pascal_case(name)}()'
+        )
 
     def __str__(self):
         sub_struct_str = ''.join(str(x) for x in self.sub_structs)
         field_str = ''.join(str(x) for x in self.fields)
         if field_str == '' and sub_struct_str == '':
             return ''
+
+        # Special case for python: Instance must be added separated to be placed in the __init__ call
+        sub_struct_python_instances = '\n'.join(
+            DeclareStruct.python_struct_instance(x.struct_name)
+            for x in self.sub_structs
+        )
 
         if is_mapped_parameter(self.struct_name):
             map_val_type = pascal_case(self.struct_name)
@@ -378,8 +726,10 @@ class DeclareStruct:
         data = {
             'struct_name': pascal_case(self.struct_name),
             'struct_instance': self.struct_instance,
+            'struct_enums': self.enum_content(),
             'struct_fields': str(field_str),
             'sub_structs': str(sub_struct_str),
+            'sub_struct_python_instances': sub_struct_python_instances,
             'map_value_type': map_val_type,
             'map_name': map_name,
         }
@@ -460,6 +810,7 @@ class UpdateParameterBase:
     def __init__(self, parameter_name: str, code_gen_variable: CodeGenVariableBase):
         self.parameter_name = parameter_name
         self.parameter_as_function = code_gen_variable.parameter_as_function_str()
+        self.read_parameter = code_gen_variable.read_parameter_str()
         self.parameter_validations = []
 
     @typechecked
@@ -474,7 +825,7 @@ class UpdateParameter(UpdateParameterBase):
         data = {
             'parameter_name': self.parameter_name,
             'parameter_validations': str(parameter_validations_str),
-            'parameter_as_function': self.parameter_as_function,
+            'read_parameter': self.read_parameter,
         }
 
         j2_template = Template(GenerateCode.templates['update_parameter'])
@@ -531,6 +882,7 @@ class SetParameterBase:
     def __init__(self, parameter_name: str, code_gen_variable: CodeGenVariableBase):
         self.parameter_name = parameter_name
         self.parameter_as_function = code_gen_variable.parameter_as_function_str()
+        self.read_parameter = code_gen_variable.read_parameter_str()
         self.parameter_validations = []
 
     @typechecked
@@ -545,7 +897,7 @@ class SetParameter(SetParameterBase):
         data = {
             'parameter_name': self.parameter_name,
             'parameter_validations': str(parameter_validations_str),
-            'parameter_as_function': self.parameter_as_function,
+            'read_parameter': self.read_parameter,
         }
 
         j2_template = Template(GenerateCode.templates['set_parameter'])
@@ -591,7 +943,9 @@ class DeclareParameter(DeclareParameterBase):
         if len(self.code_gen_variable.lang_str_value) == 0:
             self.parameter_value = ''
         else:
-            self.parameter_value = self.parameter_name
+            self.parameter_value = self.code_gen_variable.parameter_value_str(
+                self.parameter_name
+            )
         bool_to_str = self.code_gen_variable.conversion.bool_to_str
 
         parameter_validations = self.parameter_validations
@@ -765,6 +1119,7 @@ def preprocess_inputs(language, name, value, nested_name_list):
         'additional_constraints',
         'validation',
         'type',
+        'enum_values',
     }
     invalid_keys = value.keys() - valid_keys
     if len(invalid_keys) > 0:
@@ -772,10 +1127,42 @@ def preprocess_inputs(language, name, value, nested_name_list):
             "Invalid syntax in parameter %s. '%s' is not valid syntax"
             % (param_name, next(iter(invalid_keys)))
         )
+    if 'enum_values' in value and defined_type != 'enum':
+        raise compile_error(
+            f"Invalid syntax in parameter {param_name}. 'enum_values' is only "
+            "valid for type 'enum'"
+        )
 
     # optional attributes
     default_value = value.get('default_value', None)
-    if not is_fixed_type(defined_type):
+    validations_dict = value.get('validation', {})
+    validate_fixed_default_size(
+        param_name, defined_type, default_value, validations_dict
+    )
+    if defined_type == 'enum':
+        if is_mapped_parameter(param_name):
+            raise compile_error(
+                f"Parameter {param_name} has type 'enum', which is not supported "
+                "for mapped parameters yet. Use type 'string' with a 'one_of' "
+                'validation instead.'
+            )
+        enum_values = value.get('enum_values')
+        validate_enum_values(param_name, enum_values, default_value, validations_dict)
+        code_gen_variable = CodeGenEnumVariable(
+            language,
+            name,
+            param_name,
+            defined_type,
+            default_value,
+            enum_values,
+            nested_name_list,
+        )
+        if default_value is not None and default_value not in enum_values:
+            raise compile_error(
+                f'Parameter {param_name} has the default value {default_value!r}, '
+                "which is not one of its 'enum_values'."
+            )
+    elif not is_fixed_type(defined_type):
         code_gen_variable = CodeGenVariable(
             language, name, param_name, defined_type, default_value
         )
@@ -788,11 +1175,14 @@ def preprocess_inputs(language, name, value, nested_name_list):
     read_only = bool(value.get('read_only', False))
     validations = []
     additional_constraints = value.get('additional_constraints', '')
-    validations_dict = value.get('validation', {})
     if is_fixed_type(defined_type):
         validations_dict['size_lt<>'] = fixed_type_size(defined_type) + 1
+    if defined_type == 'enum':
+        # Validated first, so that only listed values reach the conversion
+        # to the enum and the other validators.
+        validations_dict = {'one_of<>': [enum_values], **validations_dict}
 
-    validate_validator_combinations(param_name, validations_dict)
+    validate_validator_combinations(param_name, defined_type, validations_dict)
 
     for func_name in validations_dict:
         args = validations_dict[func_name]
@@ -840,16 +1230,21 @@ class GenerateCode:
         self.remove_dynamic_parameter = []
         self.declare_parameter_sets = []
         self.set_stack_params = []
+        self.enums = []
         self.user_validation_file = ''
 
     def parse(self, yaml_file, validate_header):
         with open(yaml_file) as f:
             try:
-                docs = yaml.load_all(f, Loader=yaml.Loader)
+                # SafeLoader: a definition is plain data, and a python/* tag in
+                # it must not run code during a build or a validation.
+                docs = yaml.load_all(f, Loader=yaml.SafeLoader)
                 doc = list(docs)[0]
             except ParserError as e:
                 raise compile_error(str(e))
             except ScannerError as e:
+                raise compile_error(str(e))
+            except yaml.YAMLError as e:
                 raise compile_error(str(e))
 
             if len(doc) != 1:
@@ -945,6 +1340,9 @@ class GenerateCode:
             update_parameter.add_parameter_validation(parameter_validation)
 
         self.struct_tree.add_field(var)
+        if isinstance(code_gen_variable, CodeGenEnumVariable):
+            self.struct_tree.add_enum(EnumDeclaration(code_gen_variable))
+            self.enums.append(code_gen_variable)
         if not is_runtime_parameter and (
             isinstance(code_gen_variable, CodeGenFixedVariable)
             or not (
@@ -966,9 +1364,14 @@ class GenerateCode:
             self.declare_parameter_sets.append(declare_parameter_set)
 
     def parse_dict(self, name, root_map, nested_name):
-        if isinstance(root_map, dict) and isinstance(
-            next(iter(root_map.values())), dict
-        ):
+        # A string `type` marks a parameter whatever order its fields are in,
+        # while a group only holds mappings (possibly a parameter named `type`).
+        is_group = (
+            isinstance(root_map, dict)
+            and not isinstance(root_map.get('type'), str)
+            and any(isinstance(value, dict) for value in root_map.values())
+        )
+        if is_group:
             cur_struct_tree = self.struct_tree
             cur_stack_struct_tree = self.stack_struct_tree
 
@@ -984,6 +1387,8 @@ class GenerateCode:
                     self.parse_dict(key, root_map[key], nested_name)
                     nested_name.pop()
 
+            # The parameters of the root element are fields of Params.
+            sub_struct.check_enum_names(pascal_case(name) if nested_name else 'Params')
             self.struct_tree = cur_struct_tree
             self.stack_struct_tree = cur_stack_struct_tree
         else:
@@ -994,8 +1399,16 @@ class GenerateCode:
             'user_validation_file': self.user_validation_file,
             'comments': self.comments,
             'namespace': self.namespace,
+            'enum_content': self.struct_tree.sub_structs[0].enum_content(),
+            'enums': self.enums,
             'field_content': self.struct_tree.sub_structs[0].field_content(),
             'sub_struct_content': self.struct_tree.sub_structs[0].sub_struct_content(),
+            'sub_struct_python_instances': '\n'.join(
+                [
+                    DeclareStruct.python_struct_instance(x.struct_name)
+                    for x in self.struct_tree.sub_structs[0].sub_structs
+                ]
+            ),
             'stack_field_content': self.stack_struct_tree.sub_structs[
                 0
             ].field_content(),
