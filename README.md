@@ -56,6 +56,26 @@ turtlesim:
 <depend>generate_parameter_library</depend>
 ```
 
+A plain `<depend>` also installs the code generator and its Python dependencies wherever the package runs.
+To keep them off the target system, depend on the generator only at build time and on the runtime package of the generated code:
+
+```xml
+<!-- C++ (generate_parameter_library) -->
+<build_depend>generate_parameter_library</build_depend>
+<depend>generate_parameter_library_runtime_cpp</depend>
+
+<!-- Python built with setup.py (parameter_cmdclass) -->
+<build_depend>generate_parameter_library_py</build_depend>
+<exec_depend>generate_parameter_library_runtime_py</exec_depend>
+
+<!-- Python built with ament_cmake_python (generate_parameter_module) -->
+<build_depend>generate_parameter_library</build_depend>
+<exec_depend>generate_parameter_library_runtime_py</exec_depend>
+```
+
+`generate_parameter_library_runtime_cpp` is a `<depend>` rather than an `<exec_depend>` because the generated CMake target exports its dependencies to downstream packages.
+The validators used by generated Python modules moved from `generate_parameter_library_py.python_validators` to `generate_parameter_library_runtime_py.python_validators`. The old import still works where `generate_parameter_library_py` is installed, so custom validation modules should import from `generate_parameter_library_runtime_py.python_validators`.
+
 **CMakeLists.txt**
 ```cmake
 find_package(generate_parameter_library REQUIRED)
@@ -211,6 +231,7 @@ when using `gmock` test library.
 ## Detailed Documentation
 * [Cpp namespace](#cpp-namespace)
 * [Parameter definition](#parameter-definition)
+* [Enum parameters](#enum-parameters)
 * [Built-In Validators](#built-in-validators)
 * [Custom validator functions](#custom-validator-functions)
 * [Nested structures](#nested-structures)
@@ -259,6 +280,7 @@ The file is read as plain YAML data: language-specific tags such as `!!python/ob
 | read_only              | Can only be set at launch and are not dynamic.                                                                 |
 | description            | Displayed by `ros2 param describe`.                                                                            |
 | validation             | Dictionary of validation functions and their parameters.                                                       |
+| enum_values            | The allowed values of an `enum` parameter, see [Enum parameters](#enum-parameters).                            |
 | additional_constraints | Additional constraints that end up on the ParameterDescriptor but are not used for validation by this package. |
 
 The types of parameters in ros2 map to C++ types.
@@ -266,6 +288,7 @@ The types of parameters in ros2 map to C++ types.
 | Parameter Type  | C++ Type                   |
 | --------------- | -------------------------- |
 | string          | `std::string`              |
+| enum            | `enum class`, see below    |
 | double          | `double`                   |
 | int             | `int`                      |
 | bool            | `bool`                     |
@@ -281,6 +304,50 @@ The corresponding C++ type is a data wrapper class for conveniently accessing th
 Note that any fixed size type will automatically use a `size_lt` validator. Validators are explained in the next section.
 
 The purpose of the `none` type is purely documentation, and won't generate any C++ code. See [Parameter documentation](#parameter-documentation) for details.
+
+### Enum parameters
+A parameter of type `enum` is a string parameter that takes one of the values listed in `enum_values`.
+The generated code holds it as an enum, so it can be compared and switched on without string comparisons.
+
+```yaml
+cpp_namespace:
+  control_mode:
+    type: enum
+    enum_values: [position, velocity, effort]
+    default_value: position
+    description: "Interface that the controller commands"
+```
+
+On the node, `control_mode` is a string parameter.
+A `one_of<>` validator with the `enum_values` is added automatically and runs before any other validator, so a value that is not listed is rejected; writing `one_of<>` yourself is an error.
+The values are the parameter strings, matched exactly. The enumerators are the values in upper case, so `velocity` is set as `"velocity"` and appears in code as `VELOCITY`.
+Each value must be an identifier that starts with a letter, and the values must be unique, also when case is ignored.
+`default_value` must be one of them.
+A value whose enumerator is a common C/C++ macro is rejected: `ABSOLUTE`, `DELETE`, `DOMAIN`, `EOF`, `ERROR`, `FALSE`, `IGNORE`, `IN`, `INFINITE`, `INFINITY`, `MAX`, `MIN`, `NAN`, `NULL`, `OPAQUE`, `OPTIONAL`, `OUT`, `OVERFLOW`, `RELATIVE`, `TRANSPARENT`, `TRUE` and `UNDERFLOW`.
+Other macros from headers you include can still collide, which shows as a confusing compile error.
+Quote values such as `on`, `off`, `yes` or `no`, which YAML otherwise reads as booleans.
+
+The enum is named after the parameter in PascalCase (`ControlMode`) and declared in the struct that holds the parameter, `Params` or the struct of its group.
+Its name must differ from that struct, `Params` and the other members of the struct, and must not be a keyword, such as `None` for a parameter called `none`.
+In C++, it is an `enum class`, and string conversions are generated in the namespace:
+
+```c++
+if (params.control_mode == cpp_namespace::Params::ControlMode::VELOCITY) {
+  // ...
+}
+RCLCPP_INFO(logger, "control mode: %s", to_string(params.control_mode).c_str());  // "velocity"
+// throws std::invalid_argument for a string that is not listed
+auto mode = cpp_namespace::from_string<cpp_namespace::Params::ControlMode>("effort");
+```
+
+In Python, the enum class derives from `(str, enum.Enum)`, so its members still compare equal to their strings:
+
+```python
+params.control_mode == cpp_namespace.Params.ControlMode.VELOCITY
+params.control_mode == "velocity"  # also True
+```
+
+Mapped parameters (`__map_`) cannot have type `enum` yet, and there is no enum array type; use `string` with `one_of<>` or `string_array` with `subset_of<>` there.
 
 ### Built-In Validators
 Validators are C++ functions that take arguments represented by a key-value pair in yaml.
@@ -327,7 +394,7 @@ Note: `lt<>`, `gt<>`, `lt_eq<>`, or `gt_eq<>` cannot be used together with `boun
 | ------------ | ------------------- | ---------------------------------------------- |
 | fixed_size<> | [length]            | Length string is specified length              |
 | size_gt<>    | [length]            | Length string is greater than specified length |
-| size_lt<>    | [length]            | Length string is less less specified length    |
+| size_lt<>    | [length]            | Length string is less than specified length    |
 | not_empty<>  | []                  | String parameter is not empty                  |
 | one_of<>     | [[val1, val2, ...]] | String is one of the specified values          |
 
@@ -338,7 +405,7 @@ Note: `lt<>`, `gt<>`, `lt_eq<>`, or `gt_eq<>` cannot be used together with `boun
 | subset_of<>            | [[val1, val2, ...]] | Every element is one of the list                    |
 | fixed_size<>           | [length]            | Number of elements is specified length              |
 | size_gt<>              | [length]            | Number of elements is greater than specified length |
-| size_lt<>              | [length]            | Number of elements is less less specified length    |
+| size_lt<>              | [length]            | Number of elements is less than specified length    |
 | not_empty<>            | []                  | Has at-least one element                            |
 | element_bounds<>       | [lower, upper]      | Bounds checking each element (inclusive)            |
 | lower_element_bounds<> | [lower]             | Lower bound for each element (inclusive)            |
@@ -573,7 +640,7 @@ force_torque_broadcaster_controller:
 
 
 ### Example Project
-See [cpp example](https://github.com/PickNikRobotics/generate_parameter_library/tree/main/example) or [python example](https://github.com/PickNikRobotics/generate_parameter_library/tree/main/example_python) for complete examples of how to use the generate_parameter_library.
+See [cpp example](https://github.com/ros-tooling/generate_parameter_library/tree/main/example) or [python example](https://github.com/ros-tooling/generate_parameter_library/tree/main/example_python) for complete examples of how to use the generate_parameter_library.
 
 ### Generated code output
 The generated code primarily consists of two major components:
@@ -748,7 +815,10 @@ can gate a pipeline:
 ```yaml
 - name: Validate robot config
   run: |
-    pip install generate_parameter_library_py
+    # not on PyPI: install the generator together with its runtime package
+    pip install \
+      "git+https://github.com/ros-tooling/generate_parameter_library.git#subdirectory=generate_parameter_library_runtime_py" \
+      "git+https://github.com/ros-tooling/generate_parameter_library.git#subdirectory=generate_parameter_library_py"
     generate_parameter_library_validate \
       --param-definition src/navigation/config/nav_parameters.yaml \
       --param-definition src/behavior/config/behavior_parameters.yaml \
@@ -798,8 +868,8 @@ A. The generated library outputs debug logs whenever a parameter is read from RO
 
 ROS2 Distro | Branch | Build status | Documentation | Package Build
 :---------: | :----: | :----------: | :-----------: | :---------------:
-**Rolling** | [`main`](https://github.com/PickNikRobotics/generate_parameter_library/tree/main) | [![Rolling Binary Build](https://github.com/PickNikRobotics/generate_parameter_library/actions/workflows/rolling-binary-build.yaml/badge.svg?branch=main)](https://github.com/PickNikRobotics/generate_parameter_library/actions/workflows/rolling-binary-build.yaml?branch=main) <br> [![Rolling Semi-Binary Build](https://github.com/PickNikRobotics/generate_parameter_library/actions/workflows/rolling-semi-binary-build.yaml/badge.svg?branch=main)](https://github.com/PickNikRobotics/generate_parameter_library/actions/workflows/rolling-semi-binary-build.yaml?branch=main) <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Rdev__generate_parameter_library__ubuntu_resolute_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Rdev__generate_parameter_library__ubuntu_resolute_amd64/) | [Documentation](https://docs.ros.org/en/rolling/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Rbin_uR64__generate_parameter_library__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Rbin_uR64__generate_parameter_library__ubuntu_resolute_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Rbin_uR64__generate_parameter_library_py__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Rbin_uR64__generate_parameter_library_py__ubuntu_resolute_amd64__binary/)
-**Lyrical** | [`main`](https://github.com/PickNikRobotics/generate_parameter_library/tree/main) | see above <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Ldev__generate_parameter_library__ubuntu_resolute_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Ldev__generate_parameter_library__ubuntu_resolute_amd64/) | [Documentation](https://docs.ros.org/en/rolling/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Lbin_uR64__generate_parameter_library__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Lbin_uR64__generate_parameter_library__ubuntu_resolute_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Lbin_uR64__generate_parameter_library_py__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Lbin_uR64__generate_parameter_library_py__ubuntu_resolute_amd64__binary/)
-**Kilted** | [`humble`](https://github.com/PickNikRobotics/generate_parameter_library/tree/humble) | see below <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Kdev__generate_parameter_library__ubuntu_noble_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Kdev__generate_parameter_library__ubuntu_noble_amd64/) | [Documentation](https://docs.ros.org/en/kilted/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Kbin_uN64__generate_parameter_library__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Kbin_uN64__generate_parameter_library__ubuntu_noble_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Kbin_uN64__generate_parameter_library_py__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Kbin_uN64__generate_parameter_library_py__ubuntu_noble_amd64__binary/)
-**Jazzy** | [`humble`](https://github.com/PickNikRobotics/generate_parameter_library/tree/humble) | see below <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Jdev__generate_parameter_library__ubuntu_noble_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Jdev__generate_parameter_library__ubuntu_noble_amd64/) | [Documentation](https://docs.ros.org/en/jazzy/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Jbin_uN64__generate_parameter_library__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Jbin_uN64__generate_parameter_library__ubuntu_noble_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Jbin_uN64__generate_parameter_library_py__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Jbin_uN64__generate_parameter_library_py__ubuntu_noble_amd64__binary/)
-**Humble** | [`humble`](https://github.com/PickNikRobotics/generate_parameter_library/tree/humble) | [![Humble Binary Build](https://github.com/PickNikRobotics/generate_parameter_library/actions/workflows/humble-binary-build.yaml/badge.svg?branch=humble)](https://github.com/PickNikRobotics/generate_parameter_library/actions/workflows/humble-binary-build.yaml?branch=humble) <br> [![Humble Semi-Binary Build](https://github.com/PickNikRobotics/generate_parameter_library/actions/workflows/humble-semi-binary-build.yaml/badge.svg?branch=humble)](https://github.com/PickNikRobotics/generate_parameter_library/actions/workflows/humble-semi-binary-build.yaml?branch=humble) <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Hdev__generate_parameter_library__ubuntu_jammy_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Hdev__generate_parameter_library__ubuntu_jammy_amd64/) | [Documentation](https://docs.ros.org/en/humble/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Hbin_uJ64__generate_parameter_library__ubuntu_jammy_amd64__binary)](https://build.ros2.org/job/Hbin_uJ64__generate_parameter_library__ubuntu_jammy_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Hbin_uJ64__generate_parameter_library_py__ubuntu_jammy_amd64__binary)](https://build.ros2.org/job/Hbin_uJ64__generate_parameter_library_py__ubuntu_jammy_amd64__binary/)
+**Rolling** | [`main`](https://github.com/ros-tooling/generate_parameter_library/tree/main) | [![Rolling Binary Build](https://github.com/ros-tooling/generate_parameter_library/actions/workflows/rolling-binary-build.yaml/badge.svg?branch=main)](https://github.com/ros-tooling/generate_parameter_library/actions/workflows/rolling-binary-build.yaml?branch=main) <br> [![Rolling Semi-Binary Build](https://github.com/ros-tooling/generate_parameter_library/actions/workflows/rolling-semi-binary-build.yaml/badge.svg?branch=main)](https://github.com/ros-tooling/generate_parameter_library/actions/workflows/rolling-semi-binary-build.yaml?branch=main) <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Rdev__generate_parameter_library__ubuntu_resolute_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Rdev__generate_parameter_library__ubuntu_resolute_amd64/) | [Documentation](https://docs.ros.org/en/rolling/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Rbin_uR64__generate_parameter_library__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Rbin_uR64__generate_parameter_library__ubuntu_resolute_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Rbin_uR64__generate_parameter_library_py__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Rbin_uR64__generate_parameter_library_py__ubuntu_resolute_amd64__binary/)
+**Lyrical** | [`main`](https://github.com/ros-tooling/generate_parameter_library/tree/main) | see above <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Ldev__generate_parameter_library__ubuntu_resolute_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Ldev__generate_parameter_library__ubuntu_resolute_amd64/) | [Documentation](https://docs.ros.org/en/rolling/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Lbin_uR64__generate_parameter_library__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Lbin_uR64__generate_parameter_library__ubuntu_resolute_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Lbin_uR64__generate_parameter_library_py__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Lbin_uR64__generate_parameter_library_py__ubuntu_resolute_amd64__binary/)
+**Kilted** | [`humble`](https://github.com/ros-tooling/generate_parameter_library/tree/humble) | see below <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Kdev__generate_parameter_library__ubuntu_noble_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Kdev__generate_parameter_library__ubuntu_noble_amd64/) | [Documentation](https://docs.ros.org/en/kilted/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Kbin_uN64__generate_parameter_library__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Kbin_uN64__generate_parameter_library__ubuntu_noble_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Kbin_uN64__generate_parameter_library_py__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Kbin_uN64__generate_parameter_library_py__ubuntu_noble_amd64__binary/)
+**Jazzy** | [`humble`](https://github.com/ros-tooling/generate_parameter_library/tree/humble) | see below <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Jdev__generate_parameter_library__ubuntu_noble_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Jdev__generate_parameter_library__ubuntu_noble_amd64/) | [Documentation](https://docs.ros.org/en/jazzy/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Jbin_uN64__generate_parameter_library__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Jbin_uN64__generate_parameter_library__ubuntu_noble_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Jbin_uN64__generate_parameter_library_py__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Jbin_uN64__generate_parameter_library_py__ubuntu_noble_amd64__binary/)
+**Humble** | [`humble`](https://github.com/ros-tooling/generate_parameter_library/tree/humble) | [![Humble Binary Build](https://github.com/ros-tooling/generate_parameter_library/actions/workflows/humble-binary-build.yaml/badge.svg?branch=humble)](https://github.com/ros-tooling/generate_parameter_library/actions/workflows/humble-binary-build.yaml?branch=humble) <br> [![Humble Semi-Binary Build](https://github.com/ros-tooling/generate_parameter_library/actions/workflows/humble-semi-binary-build.yaml/badge.svg?branch=humble)](https://github.com/ros-tooling/generate_parameter_library/actions/workflows/humble-semi-binary-build.yaml?branch=humble) <br> [![build.ros2.org](https://build.ros2.org/buildStatus/icon?job=Hdev__generate_parameter_library__ubuntu_jammy_amd64&subject=build.ros2.org)](https://build.ros2.org/job/Hdev__generate_parameter_library__ubuntu_jammy_amd64/) | [Documentation](https://docs.ros.org/en/humble/p/generate_parameter_library/) | [![Build Status](https://build.ros2.org/buildStatus/icon?job=Hbin_uJ64__generate_parameter_library__ubuntu_jammy_amd64__binary)](https://build.ros2.org/job/Hbin_uJ64__generate_parameter_library__ubuntu_jammy_amd64__binary/) <br> [![Build Status](https://build.ros2.org/buildStatus/icon?job=Hbin_uJ64__generate_parameter_library_py__ubuntu_jammy_amd64__binary)](https://build.ros2.org/job/Hbin_uJ64__generate_parameter_library_py__ubuntu_jammy_amd64__binary/)
