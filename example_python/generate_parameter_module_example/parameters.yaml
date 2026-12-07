@@ -11,6 +11,11 @@ admittance_controller:
     validation:
       one_of<>: [ [ "spline", "linear" ] ]
       "custom_validators::no_args_validator": null
+  control_mode:
+    type: enum
+    enum_values: [position, velocity, effort]
+    default_value: position
+    description: "test code generation for enum parameters"
   subset_selection:
     type: string_array
     default_value: ["A", "B"]
@@ -345,6 +350,11 @@ admittance_controller:
     type: int_array_fixed_5
     default_value: [3,3,3]
     read_only: true
+  double_no_upper_bound:
+    type: double
+    default_value: .inf
+    validation:
+      gt_eq<>: 0
   hover_override:
     type: int
     default_value: 1
