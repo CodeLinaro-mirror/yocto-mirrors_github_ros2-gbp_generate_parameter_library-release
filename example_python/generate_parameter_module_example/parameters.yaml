@@ -11,6 +11,11 @@ admittance_controller:
     validation:
       one_of<>: [ [ "spline", "linear" ] ]
       "custom_validators::no_args_validator": null
+  control_mode:
+    type: enum
+    enum_values: [position, velocity, effort]
+    default_value: position
+    description: "test code generation for enum parameters"
   subset_selection:
     type: string_array
     default_value: ["A", "B"]
@@ -102,6 +107,18 @@ admittance_controller:
         type: double
         default_value: 1.0
         description: "A value in the nested map with sibling keys"
+
+  nested_map_struct_entries:
+    type: string_array
+    default_value: [A, B]
+    description: "Keys for nested map structs"
+  nested_map_struct:
+    __map_nested_map_struct_entries:
+      nested_struct:
+        nested_struct_field:
+          type: string
+          default_value: nested_struct_field
+          description: "test fields in deeply nested structs"
 
   fixed_string:
     type: string_fixed_25
