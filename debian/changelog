@@ -1,0 +1,8 @@
+ros-rolling-generate-parameter-library-runtime-cpp (1.5.0-1resolute) resolute; urgency=high
+
+  * Add runtime packages for generated code (#441 <https://github.com/ros-tooling/generate_parameter_library/issues/441>)
+  * Contributors: Christoph Fröhlich
+
+ -- "bmagyar" <bence.magyar.robotics@gmail.com>  Mon, 07 Dec 2026 00:00:00 -0000
+
+
