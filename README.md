@@ -1,3 +1,35 @@
+## generate_parameter_library (jazzy) - 0.7.8-1
+
+The packages in the `generate_parameter_library` repository were released into the `jazzy` distro by running `/usr/bin/bloom-release -r jazzy generate_parameter_library -y` on `Mon, 07 Dec 2026 07:45:00 -0000`
+
+These packages were released:
+- `generate_parameter_library`
+- `generate_parameter_library_py`
+- `parameter_traits`
+
+These packages were explicitly ignored:
+- `generate_parameter_library_example`
+- `cmake_generate_parameter_module_example`
+- `generate_parameter_library_example_external`
+- `generate_parameter_module_example`
+
+Version of package(s) in repository `generate_parameter_library`:
+
+- upstream repository: https://github.com/PickNikRobotics/generate_parameter_library.git
+- release repository: https://github.com/ros2-gbp/generate_parameter_library-release.git
+- rosdistro version: `0.7.7-1`
+- old version: `0.7.7-1`
+- new version: `0.7.8-1`
+
+Versions of tools used:
+
+- bloom version: `0.14.4`
+- catkin_pkg version: `1.1.1`
+- rosdep version: `0.27.0`
+- rosdistro version: `1.1.0`
+- vcstools version: `0.1.42`
+
+
 ## generate_parameter_library (rolling) - 1.5.0-2
 
 The packages in the `generate_parameter_library` repository were released into the `rolling` distro by running `/usr/bin/bloom-release -r rolling generate_parameter_library -y` on `Mon, 07 Dec 2026 07:43:18 -0000`
